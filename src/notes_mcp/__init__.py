@@ -1,2 +1,5 @@
+from .server import create_server
+
+
 def main() -> None:
-    print("Hello from notes-mcp!")
+    create_server().run()
