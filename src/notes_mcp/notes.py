@@ -6,6 +6,9 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
+MAX_TITLE_LENGTH = 200
+MAX_LIST_LIMIT = 100
+
 
 @dataclass(frozen=True, slots=True)
 class Note:
@@ -26,11 +29,11 @@ class NoteStore:
             if configured_path is not None and not configured_path.strip():
                 raise ValueError("NOTES_MCP_DB must not be empty")
             database_path = (
-                Path(configured_path).expanduser()
+                Path(configured_path.strip())
                 if configured_path
                 else Path.home() / ".notes-mcp" / "notes.db"
             )
-        self.database_path = database_path
+        self.database_path = database_path.expanduser()
         self._ensure_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -54,8 +57,8 @@ class NoteStore:
         title = title.strip()
         if not title:
             raise ValueError("title must not be empty")
-        if len(title) > 200:
-            raise ValueError("title must be 200 characters or fewer")
+        if len(title) > MAX_TITLE_LENGTH:
+            raise ValueError(f"title must be {MAX_TITLE_LENGTH} characters or fewer")
         note = Note(
             uuid4().hex,
             title,
@@ -78,3 +81,17 @@ class NoteStore:
         if row is None:
             raise NoteNotFoundError(f"note {note_id!r} was not found")
         return Note(row["id"], row["title"], row["content"], row["created_at"])
+
+    def list_recent(self, limit: int = 20) -> list[Note]:
+        if isinstance(limit, bool) or limit < 1 or limit > MAX_LIST_LIMIT:
+            raise ValueError(f"limit must be between 1 and {MAX_LIST_LIMIT}")
+        with closing(self._connect()) as connection, connection:
+            rows = connection.execute(
+                "SELECT id, title, content, created_at FROM notes "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            Note(row["id"], row["title"], row["content"], row["created_at"])
+            for row in rows
+        ]
